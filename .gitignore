@@ -1,0 +1,62 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+service-account*.json
+
+# Python virtual environments
+venv/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Python build files
+build/
+dist/
+*.egg-info/
+
+# IDE configuration
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+tmp/
+temp/
+uploads/
+
+# Generated vector indexes
+*.faiss
+*.index
+vector_store/
+vector_db/
+
+# Generated audit reports
+reports/
+outputs/
+
+# Local policy documents and UI assets
+sample_data/policies/*
+!sample_data/policies/sample_security_policy.pdf
+sample_data/ui_assets/*
+!sample_data/ui_assets/.gitkeep
