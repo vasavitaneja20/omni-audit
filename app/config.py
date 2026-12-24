@@ -47,6 +47,7 @@ class Settings:
 	environment: str = "development"
 	log_level: str = "INFO"
 	gemini_api_key: str | None = field(default=None, repr=False)
+	gemini_vision_model: str = "gemini-2.5-flash"
 	langfuse_public_key: str | None = field(default=None, repr=False)
 	langfuse_secret_key: str | None = field(default=None, repr=False)
 	langfuse_host: str = "https://cloud.langfuse.com"
@@ -60,10 +61,21 @@ class Settings:
 	pdf_max_pages: int = 500
 	embedding_request_timeout_seconds: float = 30.0
 	embedding_retry_limit: int = 3
+	vision_max_size_mb: float = 25.0
+	vision_max_dimension: int = 2048
+	vision_max_pixels: int = 40_000_000
+	vision_max_frames: int = 5
+	gemini_vision_max_output_tokens: int = 4096
+	gemini_vision_timeout_seconds: float = 60.0
+	gemini_vision_retry_limit: int = 2
 
 	def __post_init__(self) -> None:
+		if not math.isfinite(self.pdf_max_size_mb):
+			raise ConfigurationError("PDF_MAX_SIZE_MB must be finite")
 		if not self.gemini_embedding_model.strip():
 			raise ConfigurationError("GEMINI_EMBEDDING_MODEL must not be empty")
+		if not self.gemini_vision_model.strip():
+			raise ConfigurationError("GEMINI_VISION_MODEL must not be empty")
 		if self.rag_chunk_size <= 0:
 			raise ConfigurationError("RAG_CHUNK_SIZE must be greater than zero")
 		if not 0 <= self.rag_chunk_overlap < self.rag_chunk_size:
@@ -86,6 +98,20 @@ class Settings:
 			raise ConfigurationError("EMBEDDING_REQUEST_TIMEOUT_SECONDS must be finite")
 		if self.embedding_retry_limit < 0:
 			raise ConfigurationError("EMBEDDING_RETRY_LIMIT must be non-negative")
+		if not math.isfinite(self.vision_max_size_mb) or self.vision_max_size_mb <= 0:
+			raise ConfigurationError("VISION_MAX_SIZE_MB must be finite and greater than zero")
+		if self.vision_max_dimension <= 0:
+			raise ConfigurationError("VISION_MAX_DIMENSION must be greater than zero")
+		if self.vision_max_pixels <= 0:
+			raise ConfigurationError("VISION_MAX_PIXELS must be greater than zero")
+		if not 1 <= self.vision_max_frames <= 5:
+			raise ConfigurationError("VISION_MAX_FRAMES must be between 1 and 5")
+		if self.gemini_vision_max_output_tokens <= 0:
+			raise ConfigurationError("GEMINI_VISION_MAX_OUTPUT_TOKENS must be greater than zero")
+		if not math.isfinite(self.gemini_vision_timeout_seconds) or self.gemini_vision_timeout_seconds <= 0:
+			raise ConfigurationError("GEMINI_VISION_TIMEOUT_SECONDS must be finite and greater than zero")
+		if self.gemini_vision_retry_limit < 0:
+			raise ConfigurationError("GEMINI_VISION_RETRY_LIMIT must be non-negative")
 		if self.rag_min_similarity is not None:
 			if not math.isfinite(self.rag_min_similarity) or not -1 <= self.rag_min_similarity <= 1:
 				raise ConfigurationError("RAG_MIN_SIMILARITY must be finite and between -1 and 1")
@@ -99,6 +125,7 @@ class Settings:
 			environment=os.getenv("APP_ENV", "development"),
 			log_level=os.getenv("LOG_LEVEL", "INFO"),
 			gemini_api_key=os.getenv("GEMINI_API_KEY") or None,
+			gemini_vision_model=os.getenv("GEMINI_VISION_MODEL", "gemini-2.5-flash"),
 			langfuse_public_key=os.getenv("LANGFUSE_PUBLIC_KEY") or None,
 			langfuse_secret_key=os.getenv("LANGFUSE_SECRET_KEY") or None,
 			langfuse_host=os.getenv(
@@ -120,6 +147,17 @@ class Settings:
 				"EMBEDDING_REQUEST_TIMEOUT_SECONDS", 30.0
 			),
 			embedding_retry_limit=_environment_int("EMBEDDING_RETRY_LIMIT", 3),
+			vision_max_size_mb=_environment_float("VISION_MAX_SIZE_MB", 25.0),
+			vision_max_dimension=_environment_int("VISION_MAX_DIMENSION", 2048),
+			vision_max_pixels=_environment_int("VISION_MAX_PIXELS", 40_000_000),
+			vision_max_frames=_environment_int("VISION_MAX_FRAMES", 5),
+			gemini_vision_max_output_tokens=_environment_int(
+				"GEMINI_VISION_MAX_OUTPUT_TOKENS", 4096
+			),
+			gemini_vision_timeout_seconds=_environment_float(
+				"GEMINI_VISION_TIMEOUT_SECONDS", 60.0
+			),
+			gemini_vision_retry_limit=_environment_int("GEMINI_VISION_RETRY_LIMIT", 2),
 		)
 
 	def require_gemini_api_key(self) -> str:
