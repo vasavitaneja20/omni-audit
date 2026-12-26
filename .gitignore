@@ -60,3 +60,7 @@ sample_data/policies/*
 !sample_data/policies/sample_security_policy.pdf
 sample_data/ui_assets/*
 !sample_data/ui_assets/.gitkeep
+
+# Local audit outputs
+audit_outputs/
+debug_frames/

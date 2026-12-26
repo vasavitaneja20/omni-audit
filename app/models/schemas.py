@@ -77,6 +77,7 @@ class ComplianceFinding(BaseModel):
 	visual_finding_id: str = Field(min_length=1)
 	policy_evidence: list[RetrievedClause] = Field(default_factory=list)
 	status: ComplianceStatus
+	reasoning: str | None = None
 	remediation: str | None = None
 
 

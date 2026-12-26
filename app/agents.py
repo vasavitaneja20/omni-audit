@@ -1,11 +1,13 @@
 """LangGraph state and document parsing node for audit policies."""
 
-from typing import Any, NotRequired, Sequence, TypedDict
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, NotRequired, TypedDict, cast
 import hashlib
-import re
 
+from app.config import Settings, settings
 from app.models.schemas import AuditReport, RetrievedClause, VisualFinding
 from app.rag import PolicyRAGPipeline
+from app.services.report_service import ComplianceReportService, ReportValidationError
 from app.services.vision_service import VisionService, VisualObservation
 
 
@@ -17,6 +19,7 @@ class AuditState(TypedDict):
 	pdf_text: NotRequired[str]
 	rag_context: NotRequired[list[RetrievedClause]]
 	visual_findings: NotRequired[list[VisualFinding]]
+	finding_evidence: NotRequired[dict[str, list[RetrievedClause]]]
 	final_report: NotRequired[AuditReport]
 	report_markdown: NotRequired[str]
 	errors: NotRequired[list[str]]
@@ -115,3 +118,115 @@ def visual_auditor_agent(
 			)
 		)
 	return {"visual_findings": visual_findings}
+
+
+def compliance_summarizer_agent(
+	state: AuditState,
+	*,
+	pipeline: PolicyRAGPipeline,
+	report_service: ComplianceReportService,
+) -> dict[str, Any]:
+	"""Retrieve policy evidence per visual finding and build its validated report."""
+	visual_findings = state.get("visual_findings", [])
+	if not visual_findings:
+		report = report_service.empty_report()
+		return {
+			"finding_evidence": {},
+			"final_report": report,
+			"report_markdown": report_service.render_markdown(report),
+		}
+	if len(visual_findings) > report_service.config.report_max_visual_findings:
+		raise ReportValidationError("Visual finding count exceeds the configured report limit")
+
+	unique_findings: dict[str, VisualFinding] = {}
+	for finding in visual_findings:
+		prior = unique_findings.get(finding.finding_id)
+		if prior is not None and prior != finding:
+			raise ReportValidationError("Duplicate visual finding ID has conflicting content")
+		unique_findings.setdefault(finding.finding_id, finding)
+
+	config = report_service.config
+	top_k = min(
+		pipeline.config.rag_top_k,
+		config.report_max_clauses_per_finding,
+	)
+	evidence_by_finding: dict[str, list[RetrievedClause]] = {}
+	for finding in unique_findings.values():
+		query = "\n".join((finding.category, finding.title, finding.description))[:1500]
+		clauses_by_id: dict[str, RetrievedClause] = {}
+		for clause in pipeline.retrieve(query, top_k=top_k):
+			prior = clauses_by_id.get(clause.chunk_id)
+			if prior is None or clause.similarity_score > prior.similarity_score:
+				clauses_by_id[clause.chunk_id] = clause
+		evidence_by_finding[finding.finding_id] = sorted(
+			clauses_by_id.values(),
+			key=lambda clause: clause.similarity_score,
+			reverse=True,
+		)[:top_k]
+
+	report = report_service.generate_report(
+		list(unique_findings.values()), evidence_by_finding
+	)
+	return {
+		"finding_evidence": evidence_by_finding,
+		"final_report": report,
+		"report_markdown": report_service.render_markdown(report),
+	}
+
+
+def build_audit_graph(
+	*,
+	pipeline: PolicyRAGPipeline,
+	vision_service: VisionService,
+	report_service: ComplianceReportService,
+) -> Any:
+	"""Build the sequential audit graph around dependencies for one audit."""
+	from langgraph.graph import END, START, StateGraph
+
+	graph = StateGraph(AuditState)
+	graph.add_node(
+		"doc_parser_agent",
+		lambda state: doc_parser_agent(state, pipeline=pipeline),
+	)
+	graph.add_node(
+		"visual_auditor_agent",
+		lambda state: visual_auditor_agent(state, vision_service=vision_service),
+	)
+	graph.add_node(
+		"compliance_summarizer_agent",
+		lambda state: compliance_summarizer_agent(
+			state,
+			pipeline=pipeline,
+			report_service=report_service,
+		),
+	)
+	graph.add_edge(START, "doc_parser_agent")
+	graph.add_edge("doc_parser_agent", "visual_auditor_agent")
+	graph.add_edge("visual_auditor_agent", "compliance_summarizer_agent")
+	graph.add_edge("compliance_summarizer_agent", END)
+	return graph.compile()
+
+
+def run_compliance_audit(
+	pdf_path: str,
+	ui_path: str,
+	*,
+	pipeline_factory: Callable[[], PolicyRAGPipeline] | None = None,
+	vision_service: VisionService | None = None,
+	report_service: ComplianceReportService | None = None,
+	config: Settings = settings,
+) -> AuditState:
+	"""Run one isolated synchronous audit and release its policy index afterward."""
+	pipeline = pipeline_factory() if pipeline_factory else PolicyRAGPipeline(config=config)
+	bound_vision_service = vision_service or VisionService(config=config)
+	bound_report_service = report_service or ComplianceReportService(config=config)
+	try:
+		graph = build_audit_graph(
+			pipeline=pipeline,
+			vision_service=bound_vision_service,
+			report_service=bound_report_service,
+		)
+		result = graph.invoke({"pdf_path": pdf_path, "ui_path": ui_path})
+		return cast(AuditState, result)
+	finally:
+		pipeline.clear()
