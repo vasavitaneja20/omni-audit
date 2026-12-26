@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.config import ConfigurationError, Settings, settings
 from app.models.schemas import Severity
+from app.services.observability_service import observability
 
 
 logger = logging.getLogger(__name__)
@@ -340,11 +341,19 @@ class VisionService:
 		attempts = self.config.gemini_vision_retry_limit + 1
 		for attempt in range(attempts):
 			try:
-				response = client.models.generate_content(
+				with observability.generation(
+					"gemini_vision_request",
 					model=self.config.gemini_vision_model,
-					contents=contents,
-					config=request_config,
-				)
+					operation="visual_analysis",
+					retry_count=attempt,
+					metadata={"file_type": Path(asset_path).suffix.lower().lstrip(".")},
+				) as generation:
+					response = client.models.generate_content(
+						model=self.config.gemini_vision_model,
+						contents=contents,
+						config=request_config,
+					)
+					generation.set_usage(getattr(response, "usage_metadata", None))
 				response_text = getattr(response, "text", None)
 				if not isinstance(response_text, str) or not response_text.strip():
 					raise VisionResponseError("Vision model returned an empty structured response")

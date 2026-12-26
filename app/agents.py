@@ -7,6 +7,7 @@ import hashlib
 from app.config import Settings, settings
 from app.models.schemas import AuditReport, RetrievedClause, VisualFinding
 from app.rag import PolicyRAGPipeline
+from app.services.observability_service import observability
 from app.services.report_service import ComplianceReportService, ReportValidationError
 from app.services.vision_service import VisionService, VisualObservation
 
@@ -41,8 +42,17 @@ def doc_parser_agent(
 	queries: Sequence[str] = DOC_PARSER_QUERIES,
 ) -> dict[str, Any]:
 	"""Ingest the audit policy and return extracted text plus deduplicated clauses."""
-	pipeline.ingest_pdf(state["pdf_path"])
-	pdf_text = pipeline.get_extracted_text()
+	with observability.span(
+		"document_ingestion",
+		metadata={"operation": "document_ingestion"},
+	) as ingestion_span:
+		stats = pipeline.ingest_pdf(state["pdf_path"])
+		pdf_text = pipeline.get_extracted_text()
+		ingestion_span.update_metadata(
+			page_count=stats.total_pages,
+			chunk_count=stats.chunks,
+			status="completed",
+		)
 
 	clauses_by_id: dict[str, RetrievedClause] = {}
 	for query in queries:
@@ -82,7 +92,13 @@ def visual_auditor_agent(
 	vision_service: VisionService,
 ) -> dict[str, list[VisualFinding]]:
 	"""Analyze the supplied UI asset and return stable, deduplicated findings."""
-	observations = vision_service.analyze_asset(state["ui_path"])
+	file_type = state["ui_path"].rsplit(".", 1)[-1].casefold() if "." in state["ui_path"] else "unknown"
+	with observability.span(
+		"visual_analysis",
+		metadata={"operation": "visual_analysis", "file_type": file_type},
+	) as visual_span:
+		observations = vision_service.analyze_asset(state["ui_path"])
+		visual_span.update_metadata(finding_count=len(observations))
 	unique: dict[tuple[str, str, str], list[VisualObservation]] = {}
 	for observation in observations:
 		unique.setdefault(_finding_identity(observation), []).append(observation)
@@ -154,19 +170,32 @@ def compliance_summarizer_agent(
 	for finding in unique_findings.values():
 		query = "\n".join((finding.category, finding.title, finding.description))[:1500]
 		clauses_by_id: dict[str, RetrievedClause] = {}
-		for clause in pipeline.retrieve(query, top_k=top_k):
-			prior = clauses_by_id.get(clause.chunk_id)
-			if prior is None or clause.similarity_score > prior.similarity_score:
-				clauses_by_id[clause.chunk_id] = clause
+		with observability.span(
+			"targeted_evidence_retrieval",
+			metadata={"operation": "targeted_evidence_retrieval", "top_k": top_k},
+		) as evidence_span:
+			retrieved_clauses = pipeline.retrieve(query, top_k=top_k)
+			evidence_span.update_metadata(result_count=len(retrieved_clauses))
+			for clause in retrieved_clauses:
+				prior = clauses_by_id.get(clause.chunk_id)
+				if prior is None or clause.similarity_score > prior.similarity_score:
+					clauses_by_id[clause.chunk_id] = clause
 		evidence_by_finding[finding.finding_id] = sorted(
 			clauses_by_id.values(),
 			key=lambda clause: clause.similarity_score,
 			reverse=True,
 		)[:top_k]
 
-	report = report_service.generate_report(
-		list(unique_findings.values()), evidence_by_finding
-	)
+	with observability.span(
+		"compliance_report_generation",
+		metadata={
+			"operation": "compliance_report_generation",
+			"finding_count": len(unique_findings),
+		},
+	):
+		report = report_service.generate_report(
+			list(unique_findings.values()), evidence_by_finding
+		)
 	return {
 		"finding_evidence": evidence_by_finding,
 		"final_report": report,

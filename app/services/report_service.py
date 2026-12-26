@@ -19,6 +19,7 @@ from app.models.schemas import (
 	Severity,
 	VisualFinding,
 )
+from app.services.observability_service import observability
 
 
 logger = logging.getLogger(__name__)
@@ -322,11 +323,19 @@ class ComplianceReportService:
 		attempts = self.config.gemini_report_retry_limit + 1
 		for attempt in range(attempts):
 			try:
-				response = client.models.generate_content(
+				with observability.generation(
+					"gemini_report_request",
 					model=self.config.gemini_report_model,
-					contents=prompt,
-					config=request_config,
-				)
+					operation="compliance_report_generation",
+					retry_count=attempt,
+					metadata={"finding_count": len(visual_findings)},
+				) as generation:
+					response = client.models.generate_content(
+						model=self.config.gemini_report_model,
+						contents=prompt,
+						config=request_config,
+					)
+					generation.set_usage(getattr(response, "usage_metadata", None))
 				response_text = getattr(response, "text", None)
 				if not isinstance(response_text, str) or not response_text.strip():
 					raise ReportValidationError("Report model returned an empty response")

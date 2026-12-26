@@ -22,6 +22,18 @@ def _environment_int(name: str, default: int) -> int:
 		raise ConfigurationError(f"{name} must be an integer") from error
 
 
+def _environment_bool(name: str, default: bool) -> bool:
+	value = os.getenv(name)
+	if value is None:
+		return default
+	normalized = value.strip().casefold()
+	if normalized in {"1", "true", "yes", "on"}:
+		return True
+	if normalized in {"0", "false", "no", "off"}:
+		return False
+	raise ConfigurationError(f"{name} must be a boolean value")
+
+
 def _environment_float(name: str, default: float) -> float:
 	value = os.getenv(name)
 	if value is None:
@@ -49,6 +61,7 @@ class Settings:
 	log_level: str = "INFO"
 	gemini_api_key: str | None = field(default=None, repr=False)
 	gemini_vision_model: str = "gemini-2.5-flash"
+	langfuse_enabled: bool = False
 	langfuse_public_key: str | None = field(default=None, repr=False)
 	langfuse_secret_key: str | None = field(default=None, repr=False)
 	langfuse_host: str = "https://cloud.langfuse.com"
@@ -165,6 +178,7 @@ class Settings:
 			log_level=os.getenv("LOG_LEVEL", "INFO"),
 			gemini_api_key=os.getenv("GEMINI_API_KEY") or None,
 			gemini_vision_model=os.getenv("GEMINI_VISION_MODEL", "gemini-2.5-flash"),
+			langfuse_enabled=_environment_bool("LANGFUSE_ENABLED", False),
 			langfuse_public_key=os.getenv("LANGFUSE_PUBLIC_KEY") or None,
 			langfuse_secret_key=os.getenv("LANGFUSE_SECRET_KEY") or None,
 			langfuse_host=os.getenv(

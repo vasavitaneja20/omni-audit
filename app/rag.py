@@ -15,6 +15,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.config import ConfigurationError, Settings, settings
 from app.models.schemas import DocumentStats, RetrievedClause
+from app.services.observability_service import observability
 from app.services.document_service import extract_pdf_text
 
 
@@ -123,11 +124,19 @@ class GeminiEmbeddingService:
 		attempts = self.config.embedding_retry_limit + 1
 		for attempt in range(attempts):
 			try:
-				response = client.models.embed_content(
+				with observability.generation(
+					"embedding_request",
 					model=self.config.gemini_embedding_model,
-					contents=texts,
-					config=request_config,
-				)
+					operation=task_type.casefold(),
+					retry_count=attempt,
+					metadata={"batch_size": len(texts), "embedding_count": len(texts)},
+				) as generation:
+					response = client.models.embed_content(
+						model=self.config.gemini_embedding_model,
+						contents=texts,
+						config=request_config,
+					)
+					generation.set_usage(getattr(response, "usage_metadata", None))
 				response_embeddings = getattr(response, "embeddings", None)
 				if response_embeddings is None or len(response_embeddings) != len(texts):
 					raise EmbeddingError(
@@ -402,16 +411,22 @@ def retrieve_relevant_clauses(
 	if vector_store.indexed_vectors == 0:
 		return []
 	provider = service or GeminiEmbeddingService(config)
-	query_embedding = provider.generate_query_embedding(query.strip())
-	return vector_store.search(
-		query_embedding,
-		top_k=k,
-		minimum_similarity=(
-			config.rag_min_similarity
-			if minimum_similarity is None
-			else minimum_similarity
-		),
-	)
+	with observability.span(
+		"vector_retrieval",
+		metadata={"operation": "vector_retrieval", "top_k": k},
+	) as retrieval_span:
+		query_embedding = provider.generate_query_embedding(query.strip())
+		results = vector_store.search(
+			query_embedding,
+			top_k=k,
+			minimum_similarity=(
+				config.rag_min_similarity
+				if minimum_similarity is None
+				else minimum_similarity
+			),
+		)
+		retrieval_span.update_metadata(result_count=len(results))
+		return results
 
 
 class PolicyRAGPipeline:
@@ -443,7 +458,15 @@ class PolicyRAGPipeline:
 		self.clear()
 		started_at = time.perf_counter()
 		try:
-			page_documents = extract_pdf_text(pdf_path, self.config)
+			with observability.span(
+				"document_extraction",
+				metadata={"operation": "document_extraction"},
+			) as extraction_span:
+				page_documents = extract_pdf_text(pdf_path, self.config)
+				extraction_span.update_metadata(
+					page_count=len(page_documents),
+					status="completed",
+				)
 			document_id = self._document_id(pdf_path)
 			chunks = split_text_into_chunks(
 				page_documents,
