@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 import math
 import os
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -75,6 +76,8 @@ class Settings:
 	report_max_context_chars: int = 12000
 	report_max_clauses_per_finding: int = 3
 	report_max_visual_findings: int = 50
+	api_cors_origins: tuple[str, ...] = ("http://localhost:5173",)
+	api_max_concurrent_audits: int = 2
 
 	def __post_init__(self) -> None:
 		if not math.isfinite(self.pdf_max_size_mb):
@@ -133,6 +136,21 @@ class Settings:
 			raise ConfigurationError("REPORT_MAX_CLAUSES_PER_FINDING must be greater than zero")
 		if self.report_max_visual_findings <= 0:
 			raise ConfigurationError("REPORT_MAX_VISUAL_FINDINGS must be greater than zero")
+		if self.api_max_concurrent_audits <= 0:
+			raise ConfigurationError("API_MAX_CONCURRENT_AUDITS must be greater than zero")
+		if not self.api_cors_origins:
+			raise ConfigurationError("API_CORS_ORIGINS must contain at least one explicit origin")
+		for origin in self.api_cors_origins:
+			parsed_origin = urlsplit(origin)
+			if (
+				origin == "*"
+				or parsed_origin.scheme not in {"http", "https"}
+				or not parsed_origin.netloc
+				or parsed_origin.path
+				or parsed_origin.query
+				or parsed_origin.fragment
+			):
+				raise ConfigurationError("API_CORS_ORIGINS must contain explicit HTTP(S) origins")
 		if self.rag_min_similarity is not None:
 			if not math.isfinite(self.rag_min_similarity) or not -1 <= self.rag_min_similarity <= 1:
 				raise ConfigurationError("RAG_MIN_SIMILARITY must be finite and between -1 and 1")
@@ -192,6 +210,14 @@ class Settings:
 				"REPORT_MAX_CLAUSES_PER_FINDING", 3
 			),
 			report_max_visual_findings=_environment_int("REPORT_MAX_VISUAL_FINDINGS", 50),
+			api_cors_origins=tuple(
+				origin.strip()
+				for origin in os.getenv(
+					"API_CORS_ORIGINS", "http://localhost:5173"
+				).split(",")
+				if origin.strip()
+			),
+			api_max_concurrent_audits=_environment_int("API_MAX_CONCURRENT_AUDITS", 2),
 		)
 
 	def require_gemini_api_key(self) -> str:
