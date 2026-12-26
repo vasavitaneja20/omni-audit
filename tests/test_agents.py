@@ -255,23 +255,28 @@ def test_audit_graph_failure_propagates_and_still_cleans_pipeline() -> None:
 
 
 def test_each_audit_gets_a_fresh_pipeline_and_cleans_it() -> None:
-	pipelines = [Mock(config=Settings()), Mock(config=Settings())]
-	factory = Mock(side_effect=pipelines)
-	vision_service = Mock()
-	vision_service.analyze_asset.return_value = []
-	report_service = ComplianceReportService(Settings())
+        pipelines = [Mock(config=Settings()), Mock(config=Settings())]
 
-	for _ in range(2):
-		run_compliance_audit(
-			"policy.pdf",
-			"screen.png",
-			pipeline_factory=factory,
-			vision_service=vision_service,
-			report_service=report_service,
-		)
+        for pipeline in pipelines:
+                pipeline.retrieve.return_value = []
 
-	assert factory.call_count == 2
-	assert pipelines[0] is not pipelines[1]
-	for pipeline in pipelines:
-		pipeline.ingest_pdf.assert_called_once_with("policy.pdf")
-		pipeline.clear.assert_called_once_with()
+        factory = Mock(side_effect=pipelines)
+        vision_service = Mock()
+        vision_service.analyze_asset.return_value = []
+        report_service = ComplianceReportService(Settings())
+
+        for _ in range(2):
+                run_compliance_audit(
+                        "policy.pdf",
+                        "screen.png",
+                        pipeline_factory=factory,
+                        vision_service=vision_service,
+                        report_service=report_service,
+                )
+
+        assert factory.call_count == 2
+        assert pipelines[0] is not pipelines[1]
+
+        for pipeline in pipelines:
+                pipeline.ingest_pdf.assert_called_once_with("policy.pdf")
+                pipeline.clear.assert_called_once_with()
