@@ -68,6 +68,13 @@ class Settings:
 	gemini_vision_max_output_tokens: int = 4096
 	gemini_vision_timeout_seconds: float = 60.0
 	gemini_vision_retry_limit: int = 2
+	gemini_report_model: str = "gemini-2.5-flash"
+	gemini_report_max_output_tokens: int = 4096
+	gemini_report_timeout_seconds: float = 60.0
+	gemini_report_retry_limit: int = 2
+	report_max_context_chars: int = 12000
+	report_max_clauses_per_finding: int = 3
+	report_max_visual_findings: int = 50
 
 	def __post_init__(self) -> None:
 		if not math.isfinite(self.pdf_max_size_mb):
@@ -112,6 +119,20 @@ class Settings:
 			raise ConfigurationError("GEMINI_VISION_TIMEOUT_SECONDS must be finite and greater than zero")
 		if self.gemini_vision_retry_limit < 0:
 			raise ConfigurationError("GEMINI_VISION_RETRY_LIMIT must be non-negative")
+		if not self.gemini_report_model.strip():
+			raise ConfigurationError("GEMINI_REPORT_MODEL must not be empty")
+		if self.gemini_report_max_output_tokens <= 0:
+			raise ConfigurationError("GEMINI_REPORT_MAX_OUTPUT_TOKENS must be greater than zero")
+		if not math.isfinite(self.gemini_report_timeout_seconds) or self.gemini_report_timeout_seconds <= 0:
+			raise ConfigurationError("GEMINI_REPORT_TIMEOUT_SECONDS must be finite and greater than zero")
+		if self.gemini_report_retry_limit < 0:
+			raise ConfigurationError("GEMINI_REPORT_RETRY_LIMIT must be non-negative")
+		if self.report_max_context_chars <= 0:
+			raise ConfigurationError("REPORT_MAX_CONTEXT_CHARS must be greater than zero")
+		if self.report_max_clauses_per_finding <= 0:
+			raise ConfigurationError("REPORT_MAX_CLAUSES_PER_FINDING must be greater than zero")
+		if self.report_max_visual_findings <= 0:
+			raise ConfigurationError("REPORT_MAX_VISUAL_FINDINGS must be greater than zero")
 		if self.rag_min_similarity is not None:
 			if not math.isfinite(self.rag_min_similarity) or not -1 <= self.rag_min_similarity <= 1:
 				raise ConfigurationError("RAG_MIN_SIMILARITY must be finite and between -1 and 1")
@@ -158,6 +179,19 @@ class Settings:
 				"GEMINI_VISION_TIMEOUT_SECONDS", 60.0
 			),
 			gemini_vision_retry_limit=_environment_int("GEMINI_VISION_RETRY_LIMIT", 2),
+			gemini_report_model=os.getenv("GEMINI_REPORT_MODEL", "gemini-2.5-flash"),
+			gemini_report_max_output_tokens=_environment_int(
+				"GEMINI_REPORT_MAX_OUTPUT_TOKENS", 4096
+			),
+			gemini_report_timeout_seconds=_environment_float(
+				"GEMINI_REPORT_TIMEOUT_SECONDS", 60.0
+			),
+			gemini_report_retry_limit=_environment_int("GEMINI_REPORT_RETRY_LIMIT", 2),
+			report_max_context_chars=_environment_int("REPORT_MAX_CONTEXT_CHARS", 12000),
+			report_max_clauses_per_finding=_environment_int(
+				"REPORT_MAX_CLAUSES_PER_FINDING", 3
+			),
+			report_max_visual_findings=_environment_int("REPORT_MAX_VISUAL_FINDINGS", 50),
 		)
 
 	def require_gemini_api_key(self) -> str:
