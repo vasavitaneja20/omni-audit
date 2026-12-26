@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import Counter
+from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
 import queue
@@ -30,6 +31,7 @@ from app.models.api_schemas import (
 from app.models.schemas import AuditReport, ComplianceStatus, VisualFinding
 from app.rag import EmbeddingError, RAGError
 from app.services.document_service import DocumentProcessingError
+from app.services.observability_service import AuditTrace, observability
 from app.services.report_service import ReportServiceError
 from app.services.vision_service import VisionInputError, VisionServiceError
 from app.utils.file_handler import (
@@ -45,10 +47,20 @@ from app.utils.file_handler import (
 APP_VERSION = "0.1.0"
 logger = logging.getLogger(__name__)
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+	try:
+		yield
+	finally:
+		await run_in_threadpool(observability.shutdown)
+
+
 app = FastAPI(
 	title=settings.app_name,
 	version=APP_VERSION,
 	description="Policy-grounded visual compliance audit API.",
+	lifespan=lifespan,
 )
 app.add_middleware(
 	CORSMiddleware,
@@ -187,6 +199,7 @@ def _build_api_response(
 	policy_display_filename: str,
 	policy_internal_filename: str,
 	temp_directory: Path,
+	trace_id: str | None,
 ) -> AuditAPIResponse:
 	report = state.get("final_report")
 	visual_findings = state.get("visual_findings", [])
@@ -285,7 +298,7 @@ def _build_api_response(
 		report_markdown=_public_text(
 			markdown, temp_directory, policy_internal_filename, policy_display_filename
 		),
-		trace_id=None,
+		trace_id=trace_id,
 	)
 
 
@@ -297,6 +310,24 @@ async def create_audit(
 ) -> AuditAPIResponse:
 	audit_id = str(uuid4())
 	request.state.audit_id = audit_id
+	with observability.audit_trace(audit_id) as trace:
+		return await _execute_audit_request(
+			request,
+			policy_doc,
+			ui_asset,
+			audit_id=audit_id,
+			trace=trace,
+		)
+
+
+async def _execute_audit_request(
+	request: Request,
+	policy_doc: UploadFile,
+	ui_asset: UploadFile,
+	*,
+	audit_id: str,
+	trace: AuditTrace,
+) -> AuditAPIResponse:
 	audit_slots: queue.Queue[object] = request.app.state.audit_slots
 	try:
 		try:
@@ -310,27 +341,48 @@ async def create_audit(
 			)
 		with tempfile.TemporaryDirectory(prefix="omniaudit-audit-") as temp_name:
 			temp_directory = Path(temp_name)
-			policy_upload = await save_upload(
-				policy_doc, temp_directory, kind="policy", config=settings
-			)
-			ui_upload = await save_upload(
-				ui_asset, temp_directory, kind="ui", config=settings
-			)
+			with observability.span(
+				"upload_validation",
+				metadata={"operation": "upload_validation"},
+			):
+				policy_upload = await save_upload(
+					policy_doc, temp_directory, kind="policy", config=settings
+				)
+				ui_upload = await save_upload(
+					ui_asset, temp_directory, kind="ui", config=settings
+				)
 			started_at = time.perf_counter()
-			state = await run_in_threadpool(
-				run_compliance_audit,
-				str(policy_upload.path),
-				str(ui_upload.path),
-			)
+			with observability.span(
+				"audit_graph_execution",
+				metadata={"operation": "audit_graph_execution"},
+			):
+				state = await run_in_threadpool(
+					run_compliance_audit,
+					str(policy_upload.path),
+					str(ui_upload.path),
+				)
 			execution_time = time.perf_counter() - started_at
-			return _build_api_response(
-				state,
-				audit_id=audit_id,
-				execution_time_seconds=execution_time,
-				policy_display_filename=policy_upload.display_filename,
-				policy_internal_filename=policy_upload.path.name,
-				temp_directory=temp_directory,
-			)
+			with observability.span(
+				"response_serialization",
+				metadata={"operation": "response_serialization"},
+			):
+				response = _build_api_response(
+					state,
+					audit_id=audit_id,
+					execution_time_seconds=execution_time,
+					policy_display_filename=policy_upload.display_filename,
+					policy_internal_filename=policy_upload.path.name,
+					temp_directory=temp_directory,
+					trace_id=trace.trace_id,
+				)
+				response.model_dump(mode="json")
+		trace.update(
+			status="completed",
+			duration_ms=round(execution_time * 1000, 2),
+			finding_count=response.statistics.total_findings,
+			score=response.compliance_score,
+		)
+		return response
 	finally:
 		audit_slots.put_nowait(slot) if "slot" in locals() else None
 		await asyncio.gather(policy_doc.close(), ui_asset.close())
