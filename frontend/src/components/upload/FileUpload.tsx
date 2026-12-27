@@ -1,0 +1,11 @@
+import {useEffect,useState} from 'react';
+import {useDropzone} from 'react-dropzone';
+import {UploadCloud,FileText,X} from 'lucide-react';
+import Panel from '../ui/Panel';
+export default function FileUpload({kind,file,onChange,disabled}:{kind:'policy'|'visual';file:File|null;onChange:(f:File|null)=>void;disabled:boolean}){
+ const policy=kind==='policy';const [error,setError]=useState('');const [preview,setPreview]=useState('');
+ useEffect(()=>{if(!file||policy){setPreview('');return;}const url=URL.createObjectURL(file);setPreview(url);return()=>URL.revokeObjectURL(url);},[file,policy]);
+ const maxMB=policy?Number(import.meta.env.VITE_PDF_MAX_SIZE_MB||10):Number(import.meta.env.VITE_VISION_MAX_SIZE_MB||25);
+ const {getRootProps,getInputProps,isDragActive}=useDropzone({disabled,multiple:false,maxFiles:1,minSize:1,maxSize:maxMB*1024*1024,accept:policy?{'application/pdf':['.pdf']}:{'image/png':['.png'],'image/jpeg':['.jpg','.jpeg'],'video/mp4':['.mp4']},onDropAccepted:files=>{setError('');onChange(files[0]);},onDropRejected:()=>setError(`Select one non-empty ${policy?'PDF':'PNG, JPEG or MP4'} file up to ${maxMB} MB.`)});
+ return <Panel><h3>{policy?'Policy document':'Visual asset'}</h3><p className="muted">{policy?'PDF security or compliance policy':'Screenshot or screen recording'}</p><div {...getRootProps({className:`drop-area ${isDragActive?'drag-active':''}`,'aria-label':policy?'Upload policy PDF':'Upload visual asset'})}><input {...getInputProps()}/><UploadCloud size={30}/><strong>{isDragActive?'Drop file here':'Drag and drop or browse'}</strong><span>{policy?'PDF':'PNG, JPG, JPEG, MP4'} · Up to {maxMB} MB</span></div>{error&&<p role="alert" className="audit-error">{error}</p>}{file&&<><div className="selected-file"><FileText size={20}/><div><strong>{file.name}</strong><p className="muted">{(file.size/1024/1024).toFixed(2)} MB</p></div><button type="button" disabled={disabled} aria-label="Remove file" onClick={()=>{onChange(null);setError('')}}><X size={20}/></button></div>{!policy&&preview&&(file.name.toLowerCase().endsWith('.mp4')?<video className="asset-preview" src={preview} controls preload="metadata"/>:<img className="asset-preview" src={preview} alt="Selected UI asset"/>)}</>}</Panel>
+}
