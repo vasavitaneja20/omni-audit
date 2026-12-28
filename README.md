@@ -1,146 +1,483 @@
-# OmniAudit
 
-OmniAudit is a Python 3.11+ compliance-auditing service. Phase 2 provides an
-independently usable policy PDF retrieval engine. LangGraph orchestration,
-visual analysis, audit endpoints, scoring, and report generation remain out of
-scope until later phases.
+# OmniAudit — Multimodal AI Compliance Auditing Platform
 
-## Setup
+OmniAudit is a cloud-deployed, full-stack AI platform that automates UI security, privacy and compliance assessments by combining multimodal visual analysis, Retrieval-Augmented Generation (RAG), and multi-agent orchestration.
+
+The platform analyzes application screenshots and screen recordings against user-provided policy documents to identify potential compliance violations, retrieve supporting policy clauses, calculate compliance scores and generate actionable remediation reports.
+
+## Live Deployment
+
+| Service | URL |
+|---|---|
+| Web Application | [Launch OmniAudit](https://frontend-seven-fawn-27.vercel.app/) |
+| Backend API | [FastAPI Backend](https://omniaudit-backend.onrender.com/) |
+| API Documentation | [Swagger UI](https://omniaudit-backend.onrender.com/docs) |
+| Health Check | [Service Health](https://omniaudit-backend.onrender.com/health) |
+
+The backend is hosted on Render and the frontend is hosted on Vercel. Initial requests may experience cold-start delays.
+
+## Key Features
+
+- **Multimodal UI Analysis:** Processes screenshots and MP4 screen recordings using Google Gemini Vision.
+- **Policy-Aware RAG:** Retrieves relevant policy clauses through semantic similarity search using Gemini embeddings and FAISS.
+- **Multi-Agent Orchestration:** Coordinates document parsing, visual auditing and compliance assessment through LangGraph.
+- **Evidence-Grounded Findings:** Associates compliance violations with retrieved policy clauses, source pages and visual observations.
+- **Compliance Scoring:** Calculates deterministic, severity-weighted scores based on confirmed violations.
+- **Interactive Analytics:** Presents severity distributions, compliance statistics, searchable findings and remediation recommendations.
+- **Report Generation:** Supports structured JSON, Markdown and browser-based PDF exports.
+- **AI Observability:** Integrates Langfuse for execution tracing, latency monitoring and available token usage metrics.
+- **Cloud Deployment:** Hosts the React frontend and FastAPI backend as independently deployed services.
+
+## Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React, TypeScript, Vite, Tailwind CSS |
+| UI and Visualization | Recharts, Lucide React, React Dropzone |
+| Backend | Python 3.11+, FastAPI, Uvicorn, Pydantic |
+| Agent Orchestration | LangGraph, LangChain |
+| Generative AI | Google Gemini, Google GenAI SDK |
+| Embeddings | Gemini Embedding |
+| Vector Search | FAISS, NumPy |
+| Document Processing | PyPDF, RecursiveCharacterTextSplitter |
+| Visual Processing | OpenCV, Pillow |
+| Observability | Langfuse |
+| Testing | Pytest, Vitest |
+| Deployment | Render, Vercel |
+| Version Control | Git, GitHub |
+
+## System Architecture
+
+```mermaid
+flowchart TD
+    U[User] --> F[React TypeScript Frontend]
+    F -->|HTTPS Multipart Request| B[FastAPI Backend]
+
+    subgraph Vercel
+        F
+    end
+
+    subgraph Render
+        B --> H[File Validation and Temporary Storage]
+        H --> G[LangGraph Audit Pipeline]
+        G --> D[Document Parser Agent]
+        D --> P[PDF Extraction and Chunking]
+        P --> E[Gemini Embeddings]
+        E --> R[FAISS Vector Index]
+
+        D --> V[Visual UI Auditor Agent]
+        V --> I[Image and Video Processing]
+        I --> M[Gemini Vision]
+
+        V --> C[Compliance Summarizer Agent]
+        R -->|Relevant Policy Clauses| C
+        C --> L[Gemini Report Generation]
+        L --> S[Compliance Scoring and Report]
+        S --> B
+    end
+
+    G -. Execution Tracing .-> T[Langfuse Cloud]
+    B -->|Structured Audit Response| F
+    F --> A[Analytics Dashboard and Reports]
+```
+
+## Multi-Agent Workflow
+
+```mermaid
+flowchart LR
+    A([Start]) --> B[Document Parser]
+    B --> C[Visual UI Auditor]
+    C --> D[Finding Driven Retrieval]
+    D --> E[Compliance Summarizer]
+    E --> F[Scoring and Report Generation]
+    F --> G([Completed Audit])
+```
+
+### 1. Document Parser Agent
+
+- Extracts page-level policy text using PyPDF.
+- Applies recursive character-based chunking.
+- Generates semantic embeddings using Gemini.
+- Constructs an isolated, in-memory FAISS index.
+- Preserves source-page metadata and deterministic chunk identifiers.
+
+### 2. Visual UI Auditor Agent
+
+- Validates and processes PNG, JPEG and MP4 inputs.
+- Resizes images and samples bounded video frames.
+- Uses multimodal Gemini inference to identify visible security and privacy concerns.
+- Produces structured observations with severity, visual evidence, location and timestamps where available.
+
+### 3. Compliance Summarizer Agent
+
+- Performs finding-driven retrieval against the indexed policy.
+- Cross-references visual observations with relevant policy clauses.
+- Classifies findings as compliant, non-compliant or insufficient evidence.
+- Generates evidence-grounded reasoning and remediation recommendations.
+- Produces structured audit reports and Markdown summaries.
+
+## Retrieval-Augmented Generation
+
+OmniAudit implements an asymmetric semantic retrieval pipeline using document and query embeddings.
+
+| Parameter | Default Configuration |
+|---|---|
+| Embedding model | `gemini-embedding-001` |
+| Chunk size | 1,000 characters |
+| Chunk overlap | 200 characters |
+| Top-K retrieval | 5 |
+| Embedding batch size | 32 |
+| Vector index | `faiss.IndexFlatIP` |
+| Similarity metric | Cosine similarity through normalized vectors |
+
+Each audit creates an independent vector index. Document embeddings are reused across retrieval queries within the same audit.
+
+Retrieved policy clauses retain source information, page numbers, chunk identifiers and similarity scores for traceability.
+
+Similarity scores represent semantic relevance rather than compliance confidence or probability.
+
+## Multimodal Compliance Analysis
+
+The visual auditing pipeline examines observable UI characteristics across several categories:
+
+| Category | Example Findings |
+|---|---|
+| Authentication | Unmasked password fields |
+| Data Privacy | Visible personally identifiable information |
+| Payment Security | Unmasked sensitive payment information |
+| Consent Management | Potentially inappropriate consent controls |
+| Session Management | Observable session security indicators |
+| Error Handling | Exposure of sensitive information in error messages |
+| Accessibility | Missing or inadequate visible form labels |
+
+Findings are assessed against the uploaded policy rather than automatically treated as violations of an external compliance framework.
+
+## Compliance Scoring
+
+OmniAudit applies deterministic severity-based penalties to confirmed non-compliant findings.
+
+| Severity | Penalty |
+|---|---:|
+| Critical | 25 |
+| High | 15 |
+| Medium | 8 |
+| Low | 3 |
+
+```text
+Compliance Score = max(0, 100 - Total Confirmed Violation Penalties)
+```
+
+Each unique confirmed violation contributes its applicable penalty. Findings classified as insufficient evidence do not automatically reduce the score.
+
+When there is insufficient evidence to establish a meaningful score, the application returns an unassessed result.
+
+The score is an illustrative assessment metric, not a formal compliance certification.
+
+## Application Screenshots
+
+### Home Page
+
+![OmniAudit Home](docs/screenshots/home.png)
+
+### Multimodal Audit Interface
+
+![Audit Upload](docs/screenshots/upload.png)
+
+### Compliance Analytics Dashboard
+
+![Compliance Dashboard](docs/screenshots/dashboard.png)
+
+### Evidence-Grounded Findings
+
+![Audit Findings](docs/screenshots/findings.png)
+
+### Report Generation
+
+![Report Preview](docs/screenshots/report.png)
+
+### Langfuse Observability
+
+![Langfuse Trace](docs/screenshots/langfuse.png)
+
+## Repository Structure
+
+```text
+omni-audit/
+├── app/
+│   ├── agents.py
+│   ├── config.py
+│   ├── main.py
+│   ├── rag.py
+│   ├── models/
+│   │   ├── schemas.py
+│   │   └── api_schemas.py
+│   ├── services/
+│   │   ├── document_service.py
+│   │   ├── vision_service.py
+│   │   ├── report_service.py
+│   │   └── observability_service.py
+│   └── utils/
+│       └── file_handler.py
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── hooks/
+│   │   ├── lib/
+│   │   ├── pages/
+│   │   ├── services/
+│   │   └── types/
+│   ├── package.json
+│   └── vercel.json
+├── sample_data/
+│   ├── policies/
+│   └── ui_assets/
+├── scripts/
+├── tests/
+├── docs/
+│   └── screenshots/
+├── .env.example
+├── requirements.txt
+└── README.md
+```
+
+## Local Installation
+
+### Prerequisites
+
+- Python 3.11 or newer
+- Node.js 22.12+ recommended
+- Google Gemini API key
+- Langfuse account and credentials (optional)
+
+### Backend Setup
 
 From the repository root in PowerShell:
 
 ```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+py -3.11 -m venv venv
+.\venv\Scripts\Activate.ps1
+
 python -m pip install --upgrade pip
 pip install -r requirements.txt
+
 Copy-Item .env.example .env
 ```
 
-Add a valid `GEMINI_API_KEY` to `.env` for live embedding requests. Do not put
-credentials in source control. The local `.env` is ignored by Git. Existing
-Phase 1 app initialization does not require Gemini or Langfuse credentials.
+Configure the required credentials in `.env`.
 
-## Phase 2 RAG architecture
+```env
+GEMINI_API_KEY=your_api_key
 
-`PolicyRAGPipeline` performs the following sequence for one policy at a time:
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+GEMINI_VISION_MODEL=gemini-2.5-flash
+GEMINI_REPORT_MODEL=gemini-2.5-flash
 
-1. Validate file type/readability, size (25 MB default), and page count (500
-  default), then extract each page with PyPDF.
-2. Clean whitespace and control characters without paraphrasing; retain empty
-  pages so following page numbers remain traceable.
-3. Split each page independently with `RecursiveCharacterTextSplitter` using
-  1,000-character chunks and 200-character overlap by default. Page/source
-  metadata, deterministic document/chunk identifiers, and splitter start
-  offsets are retained.
-4. Generate embeddings in batches using Google's official `google-genai` SDK
-  and `gemini-embedding-001`, with `RETRIEVAL_DOCUMENT` for chunks and
-  `RETRIEVAL_QUERY` for queries.
-5. Normalize vectors and add them to an in-memory `faiss.IndexFlatIP` index.
-  For unit-length vectors, inner product equals cosine similarity, so this
-  gives cosine ranking while FAISS performs efficient vector search. Scores
-  are similarities, not probabilities or compliance confidence values.
-6. Return typed `RetrievedClause` values in descending similarity order.
+LANGFUSE_ENABLED=false
+LANGFUSE_PUBLIC_KEY=
+LANGFUSE_SECRET_KEY=
+LANGFUSE_HOST=https://cloud.langfuse.com
 
-Each pipeline instance owns its index; separate documents/audits do not share
-mutable global vector state. Repeated queries reuse the index and only embed
-the new query. Failed ingestion clears the pipeline rather than exposing stale
-or partial results.
+API_CORS_ORIGINS=http://localhost:5173
+```
 
-The selected model is `gemini-embedding-001`: Google's current documentation
-marks it stable and it supports the retrieval-specific task types needed for
-asymmetric document/query search. `gemini-embedding-2` is newer but does not
-accept `task_type`; it requires prompt prefixes instead. Model choice is
-configurable with `GEMINI_EMBEDDING_MODEL`, but changing models requires
-rebuilding the in-memory index so query and document vectors stay compatible.
+Start the backend:
 
-References: [Google embeddings documentation](https://ai.google.dev/gemini-api/docs/embeddings)
-and [Google GenAI Python SDK](https://github.com/googleapis/python-genai).
+```powershell
+python -m uvicorn app.main:app --reload
+```
 
-## Configuration
+Backend: http://localhost:8000
 
-Copy `.env.example` to `.env`; credentials are never included in the example.
+Swagger documentation: http://localhost:8000/docs
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `APP_NAME` | `OmniAudit` | FastAPI title |
-| `APP_ENV` | `development` | Environment label |
-| `LOG_LEVEL` | `INFO` | Log verbosity |
-| `GEMINI_API_KEY` | unset | Required only when embedding is first requested |
-| `GEMINI_EMBEDDING_MODEL` | `gemini-embedding-001` | Google embedding model |
-| `RAG_CHUNK_SIZE` | `1000` | Maximum chunk characters |
-| `RAG_CHUNK_OVERLAP` | `200` | Chunk overlap characters; must be below chunk size |
-| `RAG_TOP_K` | `5` | Default result count |
-| `RAG_EMBEDDING_BATCH_SIZE` | `32` | Texts per SDK embedding request |
-| `RAG_MIN_SIMILARITY` | unset | Optional cosine-similarity floor in `[-1, 1]` |
-| `PDF_MAX_SIZE_MB` | `25` | Maximum accepted PDF file size |
-| `PDF_MAX_PAGES` | `500` | Maximum accepted PDF page count |
-| `EMBEDDING_REQUEST_TIMEOUT_SECONDS` | `30` | Per-request timeout |
-| `EMBEDDING_RETRY_LIMIT` | `3` | Retries after the initial request for transient failures |
-| `LANGFUSE_PUBLIC_KEY` | unset | Reserved for later tracing integration |
-| `LANGFUSE_SECRET_KEY` | unset | Reserved for later tracing integration |
-| `LANGFUSE_HOST` | `https://cloud.langfuse.com` | Reserved Langfuse endpoint |
+### Frontend Setup
 
-Only transient transport failures and API 429/5xx errors are retried, with
-exponential delays capped at four seconds. Authentication/configuration errors
-are not retried. The Gemini SDK client is created lazily, so imports and offline
-tests do not need credentials or make network requests.
+Open a separate terminal:
 
-## PDF extraction
+```powershell
+cd frontend
+npm ci
+Copy-Item .env.example .env
+```
 
-`extract_pdf_text()` returns one LangChain `Document` per source page with
-`source`, one-based `page`, and `total_pages` metadata. Blank pages are retained
-as empty documents; a fully textless PDF raises an OCR-related explanation.
-Scanned/image-only PDFs are not supported in this phase; OCR is not implemented.
-Encrypted, unreadable, oversized, and over-limit PDFs fail with explicit
-document-processing errors.
+Configure the frontend environment variable:
 
-## Manual pipeline test
+```env
+VITE_API_BASE_URL=http://localhost:8000
+```
 
-The bundled fictional policy lives at
-`sample_data/policies/sample_security_policy.pdf`. Offline mode extracts and
-chunks without making an API request or displaying fabricated search results:
+Start the development server:
+
+```powershell
+npm run dev
+```
+
+Frontend: http://localhost:5173
+
+## API Reference
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/` | Application information |
+| GET | `/health` | Backend health check |
+| GET | `/docs` | Interactive Swagger documentation |
+| POST | `/v1/audit` | Execute a multimodal compliance audit |
+
+### Audit Request
+
+Content type: `multipart/form-data`
+
+| Parameter | Type | Description |
+|---|---|---|
+| `policy_doc` | PDF | Compliance policy document |
+| `ui_asset` | PNG, JPEG or MP4 | Screenshot or screen recording |
+
+### Example Request
+
+```powershell
+curl.exe -X POST "http://localhost:8000/v1/audit" -F "policy_doc=@sample_data/policies/sample_security_policy.pdf" -F "ui_asset=@sample_data/ui_assets/insecure_login.png"
+```
+
+### Response Structure
+
+The structured audit response includes:
+
+- Audit identifier and execution time
+- Compliance score
+- Framework matches, where supported by policy evidence
+- Compliance and severity statistics
+- Visual findings and supporting policy clauses
+- Reasoning and remediation recommendations
+- Markdown report
+- Langfuse trace identifier, when tracing is available
+
+## Demo and Testing
+
+Generate synthetic UI assets:
+
+```powershell
+python -m scripts.generate_ui_samples
+```
+
+Run the policy retrieval pipeline:
 
 ```powershell
 python -m scripts.test_rag_pipeline
-python -m scripts.test_rag_pipeline --pdf sample_data/policies/sample_security_policy.pdf
 ```
 
-To build the FAISS index using real Gemini vectors and run the seven default
-queries, explicitly pass `--live`:
+Run live semantic retrieval:
 
 ```powershell
 python -m scripts.test_rag_pipeline --pdf sample_data/policies/sample_security_policy.pdf --live
 ```
 
-Run one custom query against the real index:
+Run live multimodal analysis:
 
 ```powershell
-python -m scripts.test_rag_pipeline --pdf sample_data/policies/sample_security_policy.pdf --query "How should sensitive payment information be displayed?" --live
+python -m scripts.test_vision_pipeline --asset insecure_login.png --live
 ```
 
-Live mode reports actual Hit Rate@1, Hit Rate@3, and Mean Reciprocal Rank
-(MRR) for the default queries, using their known policy pages as relevance
-labels. It reports no quality metrics in offline mode. The supplied expected
-pages are: password masking 1, personal information 2, consent 3, payment
-masking 4, inactivity/logout 5, error disclosure 7, and accessibility 8.
-
-## Tests
-
-Offline tests use deterministic mocked embedding responses and real FAISS
-operations; they do not call Google or consume API credits.
+Run an end-to-end audit:
 
 ```powershell
-python -m pytest -q
+python -m scripts.test_audit_pipeline --asset insecure_login.png --live
 ```
 
-## Limitations
+Live commands require a valid Gemini API key and consume API quota.
 
-- Scanned PDFs require OCR and are rejected when no text can be extracted.
-- The vector index is in memory only and is discarded when the pipeline is
-  cleared or the process exits.
-- The sample policy is synthetic test material, not an official standard.
-- Semantic retrieval quality must be measured with live Google embeddings;
-  mocked tests establish code behavior, not real-world ranking quality.
-- This phase does not implement audit orchestration, visual analysis, scoring,
-  report generation, FastAPI audit routes, Langfuse, persistence, or deployment.
+### Automated Tests
+
+The backend includes tests for document processing, semantic retrieval, visual analysis, agent orchestration, report generation, API handling and observability.
+
+```powershell
+python -m pytest -q --tb=short
+```
+
+Frontend tests:
+
+```powershell
+cd frontend
+npm test
+npm run build
+```
+
+Core workflows have undergone manual integration testing, including a deployed cloud audit. Some automated regression tests remain unresolved; the complete test suite is not claimed to pass.
+
+## Cloud Deployment
+
+### Backend — Render
+
+- Native Python runtime
+- GitHub-based deployment
+- Environment-based credential configuration
+- Configurable concurrency and upload limits
+- Explicit CORS origin configuration
+- Health-check endpoint
+
+Start command:
+
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port $PORT
+```
+
+### Frontend — Vercel
+
+- Vite production build
+- GitHub-based deployment
+- Environment-configured backend URL
+- SPA routing through `vercel.json`
+
+The deployed architecture does not require local Docker or WSL.
+
+## Security and Data Handling
+
+- API credentials are configured through backend environment variables.
+- Uploaded assets undergo file validation and temporary processing.
+- Audit-specific vector indexes are isolated in memory.
+- Temporary audit files are designed to be cleaned up after processing.
+- Observability is designed to minimize sensitive payload exposure.
+- CORS is restricted to explicitly configured frontend origins.
+
+The current MVP does not implement authentication or per-user rate limiting. The public deployment is intended for demonstration rather than production use.
+
+Uploaded policy text and visual assets may be processed by external AI services. Only synthetic or non-confidential documents should be used for public demonstrations.
+
+## Current Limitations
+
+- Scanned or image-only PDFs require OCR, which is not currently implemented.
+- Video analysis is based on sampled frames rather than continuous inspection.
+- AI-generated findings may contain false positives or miss violations.
+- Visual evidence alone cannot establish backend security or complete regulatory compliance.
+- Audit history is not persistently stored.
+- Free-tier cloud hosting may introduce cold starts and resource limitations.
+- Authentication, rate limiting and complete regression validation remain future work.
+
+## Future Scope
+
+- Authentication and role-based access control
+- Persistent audit history and organization-level dashboards
+- OCR-based policy ingestion
+- Asynchronous audit processing
+- Automated CI/CD regression validation
+- Expanded compliance framework evaluation
+- Visual bounding-box localization
+- Comparative audits and compliance trend monitoring
+
+## References
+
+- [Google Gemini API](https://ai.google.dev/gemini-api/docs)
+- [Google Gemini Embeddings](https://ai.google.dev/gemini-api/docs/embeddings)
+- [LangGraph](https://github.com/langchain-ai/langgraph)
+- [FAISS](https://github.com/facebookresearch/faiss)
+- [FastAPI](https://fastapi.tiangolo.com/)
+- [Langfuse](https://langfuse.com/docs)
+- [React](https://react.dev/)
+
+## Author
+
+**Vasavi Taneja**
+
+B.Tech, Software Engineering  
+Delhi Technological University
+
+Developed as an independent full-stack AI engineering project exploring multimodal inference, agentic workflows, semantic retrieval and automated compliance assessment.
